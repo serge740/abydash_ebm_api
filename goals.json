@@ -1,0 +1,51 @@
+{
+  "title": "VSDC/EBM CIS — Fix Critical Bugs Found in Code Audit",
+  "description": "Address the concrete defects found while auditing the Stock and Invoice modules against the CIS/VSDC spec docs: a non-atomic branch transfer, a stock-decrement race condition, an authorization (IDOR) hole on sale refund/copy, a tax-rate config that's disconnected from the admin UI, and the still-dead Purchase Refund (F-36) endpoint.",
+  "weekStart": "2026-07-20",
+  "weekEnd": "2026-07-26",
+  "status": "PENDING",
+  "progress": 0,
+  "tasks": [
+    {
+      "title": "Wire up Purchase Refund (F-36)",
+      "description": "Implement the missing PurchaseAction.createRefund() static method referenced at user_transcations_controller.ts:814, and register the 'purchase_refund' route in user_transaction_route.ts (currently only /purchase/list and /purchase/save exist). Add the corresponding refund button/form to Purchases.jsx.",
+      "done": false
+    },
+    {
+      "title": "Fix authorization hole on sale refund and copy receipt",
+      "description": "refund_save uses Sale.findOrFail(payload.saleId) and copy_save uses Sale.findByOrFail('invoice_no', ...) without scoping to the authenticated user/tenant (user_transcations_controller.ts:295, :475). Since invoice_no is a small per-tenant counter, this lets any operator pull or refund another business's sale. Scope both lookups through usr.related('sales').query(), matching the pattern already used in sale_list/sale_list_find.",
+      "done": false
+    },
+    {
+      "title": "Make tax rates admin-editable in practice, not just in the UI",
+      "description": "getTaxAmountByType/getTaxRateByType (ebm_helper.ts:7-19) read EBM_TAX_RATE_* from .env, so changes made via /admin/tax (tax_configs table) never reach real sale tax calculation in convertItems() (user_transcations_controller.ts:927-935). Switch these helpers to read from the TaxConfig model so admin-updated RRA rates actually apply.",
+      "done": false
+    },
+    {
+      "title": "Make internal branch transfer atomic (F-20)",
+      "description": "stocks_transfer (user_stock_controller.ts:701-780) commits the OUT leg to EBM and the local DB before attempting the IN leg. If the destination EBM call fails, the source deduction is never rolled back and stock disappears. Add a compensation step (re-increment source on IN failure) or move to a single all-or-nothing transaction/saga.",
+      "done": false
+    },
+    {
+      "title": "Close the stock-decrement race condition on sale",
+      "description": "The stock availability check in sale_save (user_transcations_controller.ts:98-111) and the actual decrement in StockAction.decrementStock (stock_action.ts:232-252) are not wrapped in a transaction or row lock, and decrementStock has no floor at zero. Concurrent sales of the same item can both pass the check and push quantity negative. Add row-level locking (or a DB constraint) around the check-then-decrement.",
+      "done": false
+    },
+    {
+      "title": "Enforce mandatory reason codes on stock adjustments (F-16)",
+      "description": "saveStockMasterValidator (ebm_stock_validator.ts:84-94) has no required reason/remark field, and stockTyCd only allows '1'|'2'|'3' even though the spec/docs describe 4 reason codes (code '4' = return to supplier is unusable). Add a required reason field and extend the enum, or clarify in the UI which codes are actually supported.",
+      "done": false
+    },
+    {
+      "title": "Clean up multi-currency so the numbers are actually linked",
+      "description": "originalAmount (foreign currency) and the RWF item prices are entered independently in NewInvoice.jsx (lines 236-245) with no cross-check against exchangeRate, so a receipt can show a foreign amount that doesn't correspond to the RWF total. Either compute one from the other and lock the derived field, or add a server-side consistency check before saving the sale.",
+      "done": false
+    },
+    {
+      "title": "Remove stray debug logging from the sale tax path",
+      "description": "Delete the leftover console.log({ taxAmount }) at user_transcations_controller.ts:937 — it runs on every sale line and has no diagnostic value in production.",
+      "done": false
+    }
+  ],
+  "reviewNotes": []
+}

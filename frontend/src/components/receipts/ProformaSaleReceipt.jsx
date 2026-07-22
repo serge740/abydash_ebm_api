@@ -27,7 +27,7 @@ export default function ProformaSaleReceipt({ receiptSale, receiptExtra, qrUrl, 
 
       .receipt {
         background: #ffffff;
-        width: 320px;
+        width: 288px;
         padding: 28px 24px 24px;
         position: relative;
         font-family: 'Courier Prime', 'Courier New', monospace;
@@ -41,8 +41,7 @@ export default function ProformaSaleReceipt({ receiptSale, receiptExtra, qrUrl, 
           180px 8px, 186px 0%, 192px 8px, 198px 0%, 204px 8px,
           210px 0%, 216px 8px, 222px 0%, 228px 8px, 234px 0%,
           240px 8px, 246px 0%, 252px 8px, 258px 0%, 264px 8px,
-          270px 0%, 276px 8px, 282px 0%, 288px 8px, 294px 0%,
-          300px 8px, 306px 0%, 312px 8px, 318px 0%, 320px 8px,
+          270px 0%, 276px 8px, 282px 0%, 288px 8px,
           100% 100%, 0% 100%
         );
       }
@@ -214,22 +213,13 @@ export default function ProformaSaleReceipt({ receiptSale, receiptExtra, qrUrl, 
 
         <hr className="divider"/>
 
-        {/* Invoice To & Invoice No */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 10, gap: 12 }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>INVOICE TO:</div>
-            {receiptSale.customerTin && <div>TIN: {receiptSale.customerTin}</div>}
-            {receiptSale.customerName && !receiptSale.customerTin && <div>Name: {receiptSale.customerName}</div>}
-            {receiptSale.customerName && receiptSale.customerTin && <div>Name: {receiptSale.customerName}</div>}
-            <div>Phone: {receiptSale.customerMobileNo || '—'}</div>
-          </div>
-
-          <div style={{ flex: 1, textAlign: 'right' }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>INVOICE NO:</div>
-            <div>{receiptSale.invoiceNo}</div>
-            <div style={{ marginTop: 4 }}>Date: {formatDate(receiptSale.saleDate)}</div>
-            <div>{formatTime(receiptSale.saleDate)}</div>
-          </div>
+        {/* Invoice To */}
+        <div style={{ marginBottom: 8, fontSize: 10, textAlign: 'center' }}>
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>INVOICE TO:</div>
+          {receiptSale.customerTin && <div>TIN: {receiptSale.customerTin}</div>}
+          {receiptSale.customerName && !receiptSale.customerTin && <div>Name: {receiptSale.customerName}</div>}
+          {receiptSale.customerName && receiptSale.customerTin && <div>Name: {receiptSale.customerName}</div>}
+          <div>Phone: {receiptSale.customerMobileNo || '—'}</div>
         </div>
 
         <hr className="divider"/>
@@ -272,30 +262,18 @@ export default function ProformaSaleReceipt({ receiptSale, receiptExtra, qrUrl, 
             <span className="label">TOTAL</span>
             <span className="amount">{Number(receiptSale.totalAmount).toLocaleString()}</span>
           </div>
-          {Number(receiptSale.taxableAmountA) > 0 && (
-            <div className="total-row">
-              <span className="label">TOTAL A-EX</span>
-              <span className="amount">{Number(receiptSale.taxableAmountA).toLocaleString()}</span>
-            </div>
-          )}
-          {Number(receiptSale.taxableAmountB) > 0 && (
-            <>
-              <div className="total-row">
-                <span className="label">TOTAL B-18.00%</span>
-                <span className="amount">{Number(receiptSale.taxableAmountB).toLocaleString()}</span>
-              </div>
-              <div className="total-row">
-                <span className="label">TOTAL TAX B</span>
-                <span className="amount">{Number(receiptSale.taxAmountB).toLocaleString()}</span>
-              </div>
-            </>
-          )}
-          {Number(receiptSale.taxableAmountC) > 0 && (
-            <div className="total-row">
-              <span className="label">TOTAL C</span>
-              <span className="amount">{Number(receiptSale.taxableAmountC).toLocaleString()}</span>
-            </div>
-          )}
+          <div className="total-row">
+            <span className="label">TOTAL A-EX</span>
+            <span className="amount">{Number(receiptSale.taxableAmountA || 0).toLocaleString()}</span>
+          </div>
+          <div className="total-row">
+            <span className="label">TOTAL B-18.00%</span>
+            <span className="amount">{Number(receiptSale.taxableAmountB || 0).toLocaleString()}</span>
+          </div>
+          <div className="total-row">
+            <span className="label">TOTAL TAX B</span>
+            <span className="amount">{Number(receiptSale.taxAmountB || 0).toLocaleString()}</span>
+          </div>
           <div className="total-row">
             <span className="label">TOTAL TAX</span>
             <span className="amount">{Number(receiptSale.totalTaxAmount).toLocaleString()}</span>

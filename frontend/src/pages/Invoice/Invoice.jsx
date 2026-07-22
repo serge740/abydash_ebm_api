@@ -7,6 +7,8 @@ import { logActivity } from '../../hooks/useActivityLog'
 import NormalSaleReceipt from '../../components/receipts/NormalSaleReceipt'
 import TrainingSaleReceipt from '../../components/receipts/TrainingSaleReceipt'
 import ProformaSaleReceipt from '../../components/receipts/ProformaSaleReceipt'
+import CopySaleReceipt from '../../components/receipts/CopySaleReceipt'
+import RefundSaleReceipt from '../../components/receipts/RefundSaleReceipt'
 import A4InvoiceTemplate from '../../components/receipts/A4InvoiceTemplate'
 
 const PAYMENT_METHODS = [
@@ -22,6 +24,20 @@ const REFUND_REASONS = [
   { v: '09', l: 'Wrong amount/price' }, { v: '10', l: 'Wrong quantity' },
   { v: '11', l: 'Wrong items' }, { v: '12', l: 'Wrong tax type' }, { v: '13', l: 'Other' },
 ]
+
+// CIS spec §7.24.7 — QR payload: invoice_date(ddmmyyyy)#time(hhmmss)#sdc_number#sdc_receipt_number#internal_data#receipt_signature
+function formatQrDate(dateStr) {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${String(d.getDate()).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}${d.getFullYear()}`
+}
+function formatQrTime(dateStr) {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`
+}
 
 function toEbmDate(isoStr) {
   const d = new Date(isoStr || Date.now())
@@ -167,16 +183,31 @@ export default function Invoice() {
     if (!receiptSale) return
     const content = document.getElementById('receipt-content').innerHTML
     const win = window.open('', '', 'width=900,height=900')
-    win.document.write(`<html><head><title>Invoice #${receiptSale.invoiceNo}</title><style>
-      body{font-family:'Inter',sans-serif;margin:0;padding:40px;color:#111}
-      .receipt-container{width:100%;max-width:800px;margin:0 auto}
-      table{width:100%;border-collapse:collapse;margin:20px 0}
-      th,td{border:1px solid #ddd;padding:10px;text-align:left;font-size:12px}
-      th{background:#f9fafb;font-weight:600}
-      .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:40px;border-bottom:2px solid #0055A4;padding-bottom:20px}
-      @media print{body{padding:0}.no-print{display:none}}
-    </style></head><body>
-      <div class="receipt-container">${content}</div>
+    const isThermal = receiptMode === 'Thermal'
+
+    // Thermal: a bare 80mm continuous-roll page with no A4 wrapper around the receipt's own layout.
+    // A4: the original full-page document styling, unchanged.
+    const style = isThermal
+      ? `
+        @page { size: 80mm auto; margin: 0; }
+        body{margin:0;padding:0;display:flex;justify-content:center}
+        @media print{body{padding:0}.no-print{display:none}}
+      `
+      : `
+        @page { size: A4; margin: 15mm; }
+        body{font-family:'Inter',sans-serif;margin:0;padding:40px;color:#111}
+        .receipt-container{width:100%;max-width:800px;margin:0 auto}
+        table{width:100%;border-collapse:collapse;margin:20px 0}
+        th,td{border:1px solid #ddd;padding:10px;text-align:left;font-size:12px}
+        th{background:#f9fafb;font-weight:600}
+        .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:40px;border-bottom:2px solid #0055A4;padding-bottom:20px}
+        @media print{body{padding:0}.no-print{display:none}}
+      `
+
+    const body = isThermal ? content : `<div class="receipt-container">${content}</div>`
+
+    win.document.write(`<html><head><title>Invoice #${receiptSale.invoiceNo}</title><style>${style}</style></head><body>
+      ${body}
       <script>window.print();setTimeout(()=>window.close(),500);</script>
     </body></html>`)
     win.document.close()
@@ -197,7 +228,14 @@ export default function Invoice() {
   const currentPage = meta?.page ?? 1
 
   const qrData = receiptSale
-    ? `${receiptSale.saleDate}#${receiptSale.confirmationDate?.hour}:${receiptSale.confirmationDate?.minute}#${receiptExtra?.sdcId || receiptSale.ebmSaleData?.sdcId || '—'}#${receiptSale.invoiceNo}#${receiptExtra?.internalData || receiptSale.ebmSaleData?.intrlData || '—'}#${receiptExtra?.signature || receiptSale.ebmSaleData?.rcptSign || '—'}`
+    ? [
+        formatQrDate(receiptSale.saleDate),
+        formatQrTime(receiptSale.saleDate),
+        receiptExtra?.sdcId || receiptSale.ebmSaleData?.sdcId || '',
+        receiptSale.ebmSaleData?.rcptNo ?? receiptSale.invoiceNo,
+        receiptExtra?.internalData || receiptSale.ebmSaleData?.intrlData || '',
+        receiptExtra?.signature || receiptSale.ebmSaleData?.rcptSign || '',
+      ].join('#')
     : ''
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrData)}`
 
@@ -450,11 +488,15 @@ export default function Invoice() {
                 }}
               >
                 {receiptMode === 'Thermal' ? (
-                  receiptSale?.saleType === 'T'
-                    ? <TrainingSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
-                    : receiptSale?.saleType === 'P'
-                      ? <ProformaSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
-                      : <NormalSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
+                  receiptSale?.saleType === 'C'
+                    ? <CopySaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
+                    : receiptSale?.receiptType === 'R'
+                      ? <RefundSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
+                      : receiptSale?.saleType === 'T'
+                        ? <TrainingSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
+                        : receiptSale?.saleType === 'P'
+                          ? <ProformaSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
+                          : <NormalSaleReceipt receiptSale={receiptSale} receiptExtra={receiptExtra} qrUrl={qrUrl}/>
                 ) : (
                   <A4InvoiceTemplate
                     receiptSale={receiptSale}

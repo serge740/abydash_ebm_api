@@ -456,7 +456,13 @@ export default class UserBranchesController extends CatchEbmAndAllError {
         // Simplified payload: fetch item details from DB
         const dbItem = await user.related('items').query().where('code', body.itemCd).first()
         if (!dbItem) return response.badRequest({ resultMsg: `Item not found: ${body.itemCd}` })
-        
+
+        const qty = Number(body.quantity)
+        const unitPrice = Number(body.unitCost || dbItem.defaultUnitPrice)
+        const lineTotal = qty * unitPrice
+        const taxRate = getTaxRateByType(dbItem.taxTypeCode)
+        const lineTax = taxRate > 0 ? (getTaxAmountByType(dbItem.taxTypeCode) * lineTotal) / taxRate : 0
+
         ebmItems = [{
           sequenceNo: 1,
           code: dbItem.code,
@@ -466,14 +472,14 @@ export default class UserBranchesController extends CatchEbmAndAllError {
           packageUnit: dbItem.packagingUnitCode,
           packageNo: 1,
           quantityUnit: dbItem.quantityUnitCode,
-          quantity: Number(body.quantity),
-          price: Number(body.unitCost || dbItem.defaultUnitPrice),
-          supplyPrice: Number(body.quantity) * Number(body.unitCost || dbItem.defaultUnitPrice),
+          quantity: qty,
+          price: unitPrice,
+          supplyPrice: lineTotal - lineTax,
           discountAmount: 0,
           taxationType: dbItem.taxTypeCode,
-          taxableAmount: Number(body.quantity) * Number(body.unitCost || dbItem.defaultUnitPrice),
-          taxAmount: 0, // This should ideally be calculated but EBM will accept it if set correctly later
-          totalAmount: Number(body.quantity) * Number(body.unitCost || dbItem.defaultUnitPrice),
+          taxableAmount: lineTotal - lineTax,
+          taxAmount: lineTax,
+          totalAmount: lineTotal,
         }]
       } else {
         return response.badRequest({ resultMsg: 'The items field must be defined' })
@@ -489,7 +495,7 @@ export default class UserBranchesController extends CatchEbmAndAllError {
         totalItem: ebmItems.length,
         totalAmount: ebmItems.reduce((acc, it) => acc + it.totalAmount, 0),
         totalTaxableAmount: ebmItems.reduce((acc, it) => acc + it.taxableAmount, 0),
-        totalTaxAmount: 0,
+        totalTaxAmount: ebmItems.reduce((acc, it) => acc + it.taxAmount, 0),
         remark: body.remark || '',
         branchId: body.branchId || user.branchId,
       }
@@ -648,6 +654,50 @@ export default class UserBranchesController extends CatchEbmAndAllError {
         return response.forbidden({ error: 'Inventory Count is disabled in Training Mode. Disable training mode before performing stock reconciliation.' })
       }
 
+      // §3.3.8 — saveStockMaster has no reason field of its own; the delta must be logged as a
+      // proper stock in/out movement (§4.15 Adjustment code) before the balance is updated.
+      const existingMaster = await user.related('stockMasters').query().where({ itemCode: payload.itemCode }).first()
+      const delta = payload.remainQuantity - (existingMaster?.remainQuantity ?? 0)
+
+      if (delta !== 0) {
+        const item = await user.related('items').query().where('code', payload.itemCode).first()
+        if (item) {
+          const qty = Math.abs(delta)
+          const taxRate = getTaxRateByType(item.taxTypeCode)
+          const lineTotal = qty * item.defaultUnitPrice
+          const lineTax = taxRate > 0 ? (getTaxAmountByType(item.taxTypeCode) * lineTotal) / taxRate : 0
+
+          await StockAction.saveStockItems(user, {
+            items: [{
+              sequenceNo: 1,
+              code: item.code,
+              classificationCode: item.classificationCode,
+              name: item.name,
+              barcode: item.barcode,
+              packageUnit: item.packagingUnitCode,
+              packageNo: 0,
+              quantityUnit: item.quantityUnitCode,
+              quantity: qty,
+              price: item.defaultUnitPrice,
+              supplyPrice: lineTotal - lineTax,
+              discountAmount: 0,
+              taxationType: item.taxTypeCode,
+              taxableAmount: lineTotal - lineTax,
+              taxAmount: lineTax,
+              totalAmount: lineTotal,
+            }],
+            occuredDt: DateTime.now().toFormat('yyyyMMdd'),
+            storedAndReleasedType: delta > 0 ? EbmStockInOutType.IncomingAdjustment : EbmStockInOutType.OutgoingAdjustment,
+            branchId: payload.branchId ?? user.branchId,
+            totalItem: 1,
+            totalAmount: lineTotal,
+            totalTaxableAmount: lineTotal - lineTax,
+            totalTaxAmount: lineTax,
+            remark: 'Stock master reconciliation',
+          })
+        }
+      }
+
       const ebmItemData: InventoryItem = {
         ...payload,
         tin: user.tin,
@@ -722,10 +772,51 @@ export default class UserBranchesController extends CatchEbmAndAllError {
         return response.badRequest({ error: `Insufficient stock. Available: ${sourceMaster?.remainQuantity ?? 0}` })
       }
 
+      const transferQty = Number(quantity)
       const transferRemark = remark || '02'
 
+      // §3.3.8 — item details needed to build the stock in/out movement line
+      const item = await user.related('items').query().where('code', itemCode).first()
+      if (!item) {
+        return response.badRequest({ error: `Item not found: ${itemCode}` })
+      }
+      const taxRate = getTaxRateByType(item.taxTypeCode)
+      const lineTotal = transferQty * item.defaultUnitPrice
+      const lineTax = taxRate > 0 ? (getTaxAmountByType(item.taxTypeCode) * lineTotal) / taxRate : 0
+      const buildStockLine = () => ({
+        sequenceNo: 1,
+        code: item.code,
+        classificationCode: item.classificationCode,
+        name: item.name,
+        barcode: item.barcode,
+        packageUnit: item.packagingUnitCode,
+        packageNo: 0,
+        quantityUnit: item.quantityUnitCode,
+        quantity: transferQty,
+        price: item.defaultUnitPrice,
+        supplyPrice: lineTotal - lineTax,
+        discountAmount: 0,
+        taxationType: item.taxTypeCode,
+        taxableAmount: lineTotal - lineTax,
+        taxAmount: lineTax,
+        totalAmount: lineTotal,
+      })
+
+      // §3.3.8 — the stock in/out (movement) record must be sent before the stock master (balance) update
       // OUT from source branch
-      const newSourceQty = sourceMaster.remainQuantity - Number(quantity)
+      await StockAction.saveStockItems(user, {
+        items: [buildStockLine()],
+        occuredDt: DateTime.now().toFormat('yyyyMMdd'),
+        storedAndReleasedType: EbmStockInOutType.OutgoingStockMovement,
+        branchId: user.branchId,
+        totalItem: 1,
+        totalAmount: lineTotal,
+        totalTaxableAmount: lineTotal - lineTax,
+        totalTaxAmount: lineTax,
+        remark: `Transfer to branch ${toBranchId}`,
+      })
+
+      const newSourceQty = sourceMaster.remainQuantity - transferQty
       const outData: InventoryItem = {
         tin: user.tin, branchId: user.branchId, itemCode,
         remainQuantity: newSourceQty, stockTyCd: '3',
@@ -742,7 +833,19 @@ export default class UserBranchesController extends CatchEbmAndAllError {
       // IN at destination branch
       const destMaster = await StockMaster.query()
         .where('item_code', itemCode).where('branch_id', toBranchId).first()
-      const newDestQty = (destMaster?.remainQuantity ?? 0) + Number(quantity)
+      const newDestQty = (destMaster?.remainQuantity ?? 0) + transferQty
+
+      await StockAction.saveStockItems(user, {
+        items: [buildStockLine()],
+        occuredDt: DateTime.now().toFormat('yyyyMMdd'),
+        storedAndReleasedType: EbmStockInOutType.IncomingStockMovement,
+        branchId: toBranchId,
+        totalItem: 1,
+        totalAmount: lineTotal,
+        totalTaxableAmount: lineTotal - lineTax,
+        totalTaxAmount: lineTax,
+        remark: `Transfer from branch ${user.branchId}`,
+      })
 
       const inData: InventoryItem = {
         tin: user.tin, branchId: toBranchId, itemCode,

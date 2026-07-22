@@ -1,0 +1,27 @@
+WEEKLY GOAL IMPORT — FILE RULES
+================================
+
+The imported file must be valid JSON (.json). Use template.json as a
+starting point and edit the values.
+
+FIELDS
+------
+title        string, required   Goal title.
+description  string, optional   Longer description of the goal.
+weekStart    date,   required   e.g. "2026-01-05" or a full ISO datetime.
+weekEnd      date,   required   Must be after weekStart.
+status       string, optional   One of: PENDING, IN_PROGRESS, COMPLETED, MISSED.
+                                 Defaults to PENDING.
+progress     number, optional   0-100. Defaults to 0.
+tasks        array,  optional   Each item: { "title", "description", "done" }
+reviewNotes  array,  optional   Each item: { "name", "notes" }
+
+OWNERSHIP
+---------
+Any "ownerId" or "owner" field in the file is ignored. Whoever imports and
+saves the file becomes the goal's owner — this is enforced by the server
+and cannot be overridden from the file.
+
+AFTER IMPORTING
+---------------
+Review the populated form and click "INITIALIZE GOAL" to save it.

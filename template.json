@@ -1,0 +1,21 @@
+{
+  "title": "Example Weekly Goal",
+  "description": "Short description of what this goal aims to accomplish this week.",
+  "weekStart": "2026-01-05",
+  "weekEnd": "2026-01-11",
+  "status": "PENDING",
+  "progress": 0,
+  "tasks": [
+    {
+      "title": "Task 1",
+      "description": "Details about this task",
+      "done": false
+    },
+    {
+      "title": "Task 2",
+      "description": "Details about this task",
+      "done": false
+    }
+  ],
+  "reviewNotes": []
+}
